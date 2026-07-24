@@ -1,0 +1,386 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Simple Crypto Strike Read</title>
+  <style>
+    :root {
+      --bg: #080b10;
+      --card: #111827;
+      --text: #edf3ff;
+      --muted: #91a1b8;
+      --border: #263246;
+      --green: #29d884;
+      --red: #ff5d73;
+      --yellow: #ffd166;
+      --blue: #8ab4ff;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; background: radial-gradient(circle at top, #162033 0, var(--bg) 46%); color: var(--text); font-family: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
+    .wrap { max-width: 920px; margin: 0 auto; padding: 24px; }
+    header { display: flex; justify-content: space-between; gap: 12px; align-items: center; margin-bottom: 16px; }
+    h1 { margin: 0; font-size: 22px; letter-spacing: -0.03em; }
+    .sub { color: var(--muted); font-size: 13px; margin-top: 4px; }
+    .controls { display: flex; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
+    select, input, button { background: #0b1220; color: var(--text); border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; font: inherit; }
+    input { width: 170px; }
+    button { cursor: pointer; background: #17223a; }
+    button:hover { border-color: var(--blue); }
+    .grid { display: grid; grid-template-columns: repeat(12, 1fr); gap: 12px; }
+    .card { grid-column: span 12; background: linear-gradient(180deg, rgba(255,255,255,.045), rgba(255,255,255,.02)); border: 1px solid var(--border); border-radius: 16px; padding: 16px; box-shadow: 0 18px 55px rgba(0,0,0,.22); }
+    .half { grid-column: span 6; }
+    .third { grid-column: span 4; }
+    @media (max-width: 760px) { header { flex-direction: column; align-items: flex-start; } .controls { justify-content: flex-start; } .half, .third { grid-column: span 12; } }
+    .label { color: var(--muted); font-size: 12px; text-transform: uppercase; letter-spacing: .08em; margin-bottom: 6px; }
+    .price { font-size: 38px; line-height: 1; font-weight: 850; letter-spacing: -0.045em; }
+    .strike { font-size: 26px; font-weight: 800; letter-spacing: -0.035em; }
+    .tiny { color: var(--muted); font-size: 13px; margin-top: 8px; line-height: 1.45; }
+    .prediction { font-size: 26px; font-weight: 850; letter-spacing: -0.04em; margin: 4px 0; }
+    .up { color: var(--green); }
+    .down { color: var(--red); }
+    .flat { color: var(--yellow); }
+    .pill { display: inline-flex; border: 1px solid var(--border); background: rgba(255,255,255,.04); border-radius: 999px; padding: 6px 10px; font-size: 12px; margin-top: 6px; }
+    .levels { display: grid; grid-template-columns: 1fr; gap: 8px; margin-top: 8px; }
+    .level { display: grid; grid-template-columns: 96px 1fr 120px; gap: 10px; align-items: center; padding: 10px 12px; background: rgba(0,0,0,.18); border: 1px solid rgba(255,255,255,.07); border-radius: 12px; transition: transform .45s ease, background .45s ease, border-color .45s ease, opacity .45s ease; }
+    .level.current { background: rgba(138,180,255,.10); border-color: rgba(138,180,255,.45); }
+    .level.strike { background: rgba(255,209,102,.12); border-color: rgba(255,209,102,.6); box-shadow: 0 0 0 1px rgba(255,209,102,.08) inset; }
+    .price.move-up { animation: priceUp .75s ease; }
+    .price.move-down { animation: priceDown .75s ease; }
+    .price-arrow { font-size: 18px; margin-left: 8px; vertical-align: middle; }
+    @keyframes priceUp { 0% { transform: translateY(10px); color: var(--green); } 45% { transform: translateY(-2px); color: var(--green); } 100% { transform: translateY(0); } }
+    @keyframes priceDown { 0% { transform: translateY(-10px); color: var(--red); } 45% { transform: translateY(2px); color: var(--red); } 100% { transform: translateY(0); } }
+    .level .name { font-weight: 750; }
+    .level .num { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+    .level .dist { text-align: right; color: var(--muted); font-size: 13px; }
+    .line { height: 8px; border-radius: 999px; background: #0b1018; border: 1px solid var(--border); overflow: hidden; margin-top: 10px; }
+    .line > div { height: 100%; width: 50%; background: var(--yellow); }
+    .error { color: var(--red); white-space: pre-wrap; margin-bottom: 12px; font-size: 13px; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <div>
+        <h1>Simple strike read</h1>
+        <div class="sub">Current price · strike · 5/10/15 min direction · nearby levels</div>
+      </div>
+      <div class="controls">
+        <select id="product">
+          <option value="BTC-USD" selected>BTC</option>
+          <option value="ETH-USD">ETH</option>
+          <option value="SOL-USD">SOL</option>
+          <option value="BNB-USD">BNB</option>
+          <option value="DOGE-USD">DOGE</option>
+        </select>
+        <input id="strike" type="number" step="any" placeholder="Strike price" />
+        <select id="refresh">
+          <option value="10000" selected>10s refresh</option>
+          <option value="30000">30s refresh</option>
+          <option value="0">Manual</option>
+        </select>
+        <button id="reload">Refresh</button>
+      </div>
+    </header>
+
+    <div id="error" class="error"></div>
+
+    <section class="grid">
+      <div class="card half">
+        <div class="label">Current price</div>
+        <div id="price" class="price">—</div>
+        <div id="updated" class="tiny">Loading…</div>
+      </div>
+
+      <div class="card half">
+        <div class="label">Strike price</div>
+        <div id="strikeDisplay" class="strike">Set strike above</div>
+        <div id="strikeDistance" class="tiny">Distance from current price will show here.</div>
+      </div>
+
+      <div class="card third">
+        <div class="label">Next 5 min</div>
+        <div id="p5" class="prediction">—</div>
+        <span id="p5pill" class="pill">—</span>
+        <div class="line"><div id="p5bar"></div></div>
+        <div id="p5note" class="tiny"></div>
+      </div>
+
+      <div class="card third">
+        <div class="label">Next 10 min</div>
+        <div id="p10" class="prediction">—</div>
+        <span id="p10pill" class="pill">—</span>
+        <div class="line"><div id="p10bar"></div></div>
+        <div id="p10note" class="tiny"></div>
+      </div>
+
+      <div class="card third">
+        <div class="label">Next 15 min</div>
+        <div id="p15" class="prediction">—</div>
+        <span id="p15pill" class="pill">—</span>
+        <div class="line"><div id="p15bar"></div></div>
+        <div id="p15note" class="tiny"></div>
+      </div>
+
+      <div class="card">
+        <div class="label">Supports / Current / Resistances</div>
+        <div class="tiny">Resistance is above price. Support is below price. The STRIKE row is placed at its actual position compared with current price and nearby levels.</div>
+        <div id="levels" class="levels"></div>
+      </div>
+    </section>
+  </div>
+
+<script>
+const API = "https://api.exchange.coinbase.com";
+const $ = id => document.getElementById(id);
+const clamp = (n, lo, hi) => Math.max(lo, Math.min(hi, n));
+const fmt = n => Number(n).toLocaleString(undefined, { maximumFractionDigits: n < 10 ? 5 : 2 });
+const money = n => "$" + fmt(n);
+
+async function fetchJSON(path) {
+  const res = await fetch(API + path, { headers: { "Accept": "application/json" } });
+  if (!res.ok) throw new Error(`${res.status} ${res.statusText}: ${path}`);
+  return res.json();
+}
+
+async function getCandles(product, granularity, minutesBack) {
+  const end = new Date();
+  const start = new Date(end.getTime() - minutesBack * 60000);
+  const raw = await fetchJSON(`/products/${encodeURIComponent(product)}/candles?granularity=${granularity}&start=${start.toISOString()}&end=${end.toISOString()}`);
+  return raw.map(c => ({ time: c[0] * 1000, low: Number(c[1]), high: Number(c[2]), open: Number(c[3]), close: Number(c[4]), volume: Number(c[5]) })).sort((a,b) => a.time - b.time);
+}
+
+async function getBook(product) {
+  return fetchJSON(`/products/${encodeURIComponent(product)}/book?level=2`);
+}
+
+function scoreCandles(candles, n) {
+  const c = candles.slice(-n);
+  if (c.length < 4) return 0;
+  const first = c[0].open;
+  const last = c[c.length - 1].close;
+  const highs = c.map(x => x.high);
+  const lows = c.map(x => x.low);
+  const range = Math.max(...highs) - Math.min(...lows);
+  const moveScore = range ? (last - first) / range : 0;
+  const greenVol = c.filter(x => x.close >= x.open).reduce((s,x) => s + x.volume, 0);
+  const redVol = c.filter(x => x.close < x.open).reduce((s,x) => s + x.volume, 0);
+  const volScore = (greenVol - redVol) / Math.max(1e-9, greenVol + redVol);
+  const last3 = c.slice(-3).map(x => x.close);
+  const slopeScore = (last3[last3.length - 1] - last3[0]) / Math.max(1e-9, last3[0]) * 250;
+  return clamp(moveScore * 1.2 + volScore * 0.65 + slopeScore, -2, 2);
+}
+
+function bookScore(book, price) {
+  const bids = (book.bids || []).map(([p,s]) => [Number(p), Number(s)]);
+  const asks = (book.asks || []).map(([p,s]) => [Number(p), Number(s)]);
+  const band = price * 0.0025;
+  const bidVol = bids.filter(([p]) => p >= price - band).reduce((s, [,q]) => s + q, 0);
+  const askVol = asks.filter(([p]) => p <= price + band).reduce((s, [,q]) => s + q, 0);
+  return clamp(((bidVol - askVol) / Math.max(1e-9, bidVol + askVol)) * 1.1, -1.1, 1.1);
+}
+
+function avgRange(candles, n) {
+  const xs = candles.slice(-n);
+  if (!xs.length) return 0;
+  return xs.reduce((s,c) => s + (c.high - c.low), 0) / xs.length;
+}
+
+function makePrediction(score, price, strike, moveSize) {
+  const cls = score > 0.35 ? "up" : score < -0.35 ? "down" : "flat";
+  const direction = cls === "up" ? "UP" : cls === "down" ? "DOWN" : "CHOP";
+  const conf = Math.round(clamp(50 + Math.abs(score) * 18, 50, 72));
+  const expected = price + (score / 2) * moveSize;
+
+  let strikeText = "No strike set";
+  if (Number.isFinite(strike) && strike > 0) {
+    if (Math.abs(strike - price) <= moveSize * 0.35) strikeText = "near / testing strike";
+    else if (expected >= strike) strikeText = "likely above strike";
+    else strikeText = "likely below strike";
+  }
+
+  return { direction, cls, conf, expected, strikeText };
+}
+
+function renderPrediction(id, pred) {
+  $(id).textContent = pred.direction;
+  $(id).className = "prediction " + pred.cls;
+  $(id + "pill").textContent = `~${pred.conf}% · ${pred.strikeText}`;
+  $(id + "pill").className = "pill " + pred.cls;
+  $(id + "note").textContent = `Rough expected area: ${money(pred.expected)}`;
+  const bar = $(id + "bar");
+  bar.style.width = pred.conf + "%";
+  bar.style.background = pred.cls === "up" ? "var(--green)" : pred.cls === "down" ? "var(--red)" : "var(--yellow)";
+}
+
+function findLevels(c1m, book, price) {
+  const recent = c1m.slice(-90);
+  const supports = [];
+  const resistances = [];
+
+  for (let i = 2; i < recent.length - 2; i++) {
+    const c = recent[i];
+    if (c.low < recent[i-1].low && c.low < recent[i-2].low && c.low < recent[i+1].low && c.low < recent[i+2].low && c.low < price) supports.push({ price: c.low, type: "support" });
+    if (c.high > recent[i-1].high && c.high > recent[i-2].high && c.high > recent[i+1].high && c.high > recent[i+2].high && c.high > price) resistances.push({ price: c.high, type: "resistance" });
+  }
+
+  const bookBids = (book.bids || []).map(([p,s]) => [Number(p), Number(s)]);
+  const bookAsks = (book.asks || []).map(([p,s]) => [Number(p), Number(s)]);
+  const band = price < 10 ? 0.002 : price < 100 ? 0.02 : price < 1000 ? 0.5 : 25;
+
+  function bookBuckets(rows, side) {
+    const buckets = new Map();
+    for (const [p, s] of rows) {
+      if (side === "support" && (p >= price || price - p > price * 0.015)) continue;
+      if (side === "resistance" && (p <= price || p - price > price * 0.015)) continue;
+      const key = Math.round(p / band) * band;
+      buckets.set(key, (buckets.get(key) || 0) + s);
+    }
+    return [...buckets.entries()].sort((a,b) => b[1] - a[1]).slice(0, 3).map(([p]) => ({ price: p, type: side }));
+  }
+
+  supports.push(...bookBuckets(bookBids, "support"));
+  resistances.push(...bookBuckets(bookAsks, "resistance"));
+
+  function dedupe(arr) {
+    return arr.sort((a,b) => Math.abs(a.price - price) - Math.abs(b.price - price))
+      .filter((x, i, all) => all.findIndex(y => Math.abs(y.price - x.price) / price < 0.0007) === i)
+      .slice(0, 4);
+  }
+
+  return { supports: dedupe(supports).sort((a,b) => b.price - a.price), resistances: dedupe(resistances).sort((a,b) => a.price - b.price) };
+}
+
+function renderStrike(price) {
+  const strike = Number($("strike").value);
+  if (!Number.isFinite(strike) || strike <= 0) {
+    $("strikeDisplay").textContent = "Set strike above";
+    $("strikeDisplay").className = "strike";
+    $("strikeDistance").textContent = "Enter a strike to compare it against current price.";
+    return;
+  }
+
+  const diff = strike - price;
+  const pct = Math.abs(diff / price * 100);
+  $("strikeDisplay").textContent = money(strike);
+  $("strikeDisplay").className = "strike " + (diff > 0 ? "down" : "up");
+  $("strikeDistance").textContent = diff > 0 ? `${money(Math.abs(diff))} above current price (${pct.toFixed(2)}%).` : `${money(Math.abs(diff))} below current price (${pct.toFixed(2)}%).`;
+}
+
+function renderLevels(levels, price, strike) {
+  const rows = [];
+  levels.resistances.slice().reverse().forEach(x => rows.push(x));
+  rows.push({ price, type: "current" });
+  if (Number.isFinite(strike) && strike > 0) rows.push({ price: strike, type: "strike" });
+  levels.supports.forEach(x => rows.push(x));
+
+  const sorted = rows
+    .filter((x, i, all) => all.findIndex(y => y.type === x.type && Math.abs(y.price - x.price) / price < 0.0005) === i)
+    .sort((a,b) => b.price - a.price);
+
+  $("levels").innerHTML = sorted.map(x => {
+    const diff = x.price - price;
+    const pct = Math.abs(diff / price * 100);
+    let name, cls;
+    if (x.type === "current") { name = "CURRENT"; cls = "current"; }
+    else if (x.type === "strike") { name = "STRIKE"; cls = diff >= 0 ? "down" : "up"; }
+    else if (x.type === "resistance") { name = "RESIST"; cls = "down"; }
+    else { name = "SUPPORT"; cls = "up"; }
+
+    const dist = x.type === "current"
+      ? "now"
+      : (diff > 0 ? `+${money(diff)} / ${pct.toFixed(2)}%` : `-${money(Math.abs(diff))} / ${pct.toFixed(2)}%`);
+
+    const relation =
+      x.type === "strike"
+        ? (diff > 0 ? `above current · ${dist}` : diff < 0 ? `below current · ${dist}` : "at current")
+        : dist;
+
+    return `<div class="level ${x.type === "current" ? "current" : ""} ${x.type === "strike" ? "strike" : ""}">
+      <div class="name ${cls}">${name}</div>
+      <div class="num">${money(x.price)}</div>
+      <div class="dist">${relation}</div>
+    </div>`;
+  }).join("");
+}
+
+let timer = null;
+let previousPrice = null;
+
+function renderCurrentPrice(price) {
+  const el = $("price");
+  let cls = "";
+  let arrow = "";
+  if (previousPrice !== null) {
+    if (price > previousPrice) {
+      cls = "move-up";
+      arrow = '<span class="price-arrow up">↑</span>';
+    } else if (price < previousPrice) {
+      cls = "move-down";
+      arrow = '<span class="price-arrow down">↓</span>';
+    }
+  }
+
+  el.className = "price";
+  void el.offsetWidth;
+  if (cls) el.classList.add(cls);
+  el.innerHTML = money(price) + arrow;
+  previousPrice = price;
+}
+
+async function update() {
+  $("error").textContent = "";
+  const product = $("product").value;
+
+  try {
+    const [c1m, c5m, c15m, book] = await Promise.all([
+      getCandles(product, 60, 140),
+      getCandles(product, 300, 24 * 60),
+      getCandles(product, 900, 3 * 24 * 60),
+      getBook(product)
+    ]);
+
+    const price = c1m[c1m.length - 1].close;
+    const strike = Number($("strike").value);
+
+    const s1 = scoreCandles(c1m, 8);
+    const s5 = scoreCandles(c5m, 6);
+    const s15 = scoreCandles(c15m, 4);
+    const bs = bookScore(book, price);
+    const range = Math.max(avgRange(c1m, 20), price * 0.0005);
+
+    const pred5 = makePrediction(s1 * 0.55 + s5 * 0.25 + bs * 0.20, price, strike, range * Math.sqrt(5));
+    const pred10 = makePrediction(s1 * 0.30 + s5 * 0.45 + bs * 0.15 + s15 * 0.10, price, strike, range * Math.sqrt(10));
+    const pred15 = makePrediction(s5 * 0.45 + s15 * 0.35 + s1 * 0.10 + bs * 0.10, price, strike, range * Math.sqrt(15));
+
+    const levels = findLevels(c1m, book, price);
+
+    renderCurrentPrice(price);
+    $("updated").textContent = `${product} · updated ${new Date().toLocaleTimeString()}`;
+
+    renderStrike(price);
+    renderPrediction("p5", pred5);
+    renderPrediction("p10", pred10);
+    renderPrediction("p15", pred15);
+    renderLevels(levels, price, strike);
+
+  } catch (err) {
+    $("error").textContent = "Could not load market data.\n" + err.message + "\n\nIf opened as a local file and requests are blocked, run:\npython3 -m http.server 8000\nthen open http://localhost:8000/simple_crypto_strike_read.html";
+  }
+}
+
+function schedule() {
+  if (timer) clearInterval(timer);
+  const ms = Number($("refresh").value);
+  if (ms > 0) timer = setInterval(update, ms);
+}
+
+$("reload").addEventListener("click", update);
+$("product").addEventListener("change", update);
+$("strike").addEventListener("input", update);
+$("refresh").addEventListener("change", schedule);
+schedule();
+update();
+</script>
+</body>
+</html>
